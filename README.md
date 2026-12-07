@@ -1,144 +1,194 @@
-# bahr_pilot
+<p align="center">
+  <img src="docs/img/banner.png" alt="BAHR GCS" width="760">
+</p>
 
-**BAHR** — *Bathymetric Autonomous Hydrographic Reconnaissance*
+<p align="center">
+  <b>Bathymetric Autonomous Hydrographic Reconnaissance</b><br>
+  Göl ve göletlerde su altı derinlik haritası çıkaran otonom katamaran ve yer kontrol istasyonu
+</p>
 
-bahr_pilot is the custom autopilot for the BAHR survey boat: a Raspberry Pi 4
-("brain") paired with an STM32 Nucleo-G431RB ("reflex") over UART, replacing
-a Cube Orange / ArduPilot setup entirely. It speaks MAVLink to
-[BAHR-GCS](https://github.com/oguzcanvur/bahr-gcs), the project's ground
-control station, so the GCS needs no changes to fly it — the same way it
-already flies a real ArduPilot vehicle or the GCS's own Python simulator.
+<p align="center">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white">
+  <img alt="Windows" src="https://img.shields.io/badge/GCS-Windows-0078D6?logo=windows&logoColor=white">
+  <img alt="Raspberry Pi" src="https://img.shields.io/badge/Tekne-Raspberry%20Pi%204-A22846?logo=raspberrypi&logoColor=white">
+  <img alt="RTK" src="https://img.shields.io/badge/GNSS-RTK%20%2B%20NTRIP-2ea043">
+  <img alt="Lisans" src="https://img.shields.io/badge/lisans-MIT-lightgrey">
+</p>
 
-Otonom bir keşif teknesi için, Cube Orange/ArduPilot'un yerini alan,
-Raspberry Pi + STM32 Nucleo tabanlı kendi otopilotumuz.
+<p align="center">
+  <img src="docs/img/splash.gif" alt="BAHR-GCS açılış animasyonu" width="520">
+</p>
 
-## Why a custom autopilot
+---
 
-ArduPilot expects IMU/GPS/RC all wired directly to one flight controller.
-This project's GNSS (a SweGeo RTD100, dual-antenna, Bynav-based) and depth
-sounder (a Garmin echoMAP 42cv) don't fit that model cleanly, and the brain/
-reflex split lets the two halves fail independently: if the Pi crashes or
-loses power, the Nucleo's own failsafe table still holds — including a
-dedicated hardware arm switch on the RC transmitter that works even with the
-Pi completely dead.
+## Ne işe yarar?
 
-## Architecture
+**BAHR**, küçük bir katamaranı bir gölet ya da baraj göletinde planlanan hatlar boyunca **kendi kendine** yürütür.
+Tekne ilerlerken iskandil (Garmin echoMAP) derinliği ölçer, her ölçüm **RTK konumuyla** (santimetre düzeyinde)
+eşleştirilip kaydedilir. Sonuç, sahadan dönmeden haritada renkli noktalar olarak görülen bir **batimetri haritasıdır**.
+
+Kullanıcı tarafında yapılacaklar:
+
+1. Haritada ölçülecek alanın köşelerini tıklar, hat aralığını seçer.
+2. **Başlat**'a basar. Tekne hatları sırayla tarar, hat sonlarında U dönüşü yapar, işaretlenen engellerin etrafından dolanır.
+3. Her sefer çalışmanın altında ayrı saklanır; aynı gölete başka bir gün tekrar gidilip ölçüm eklenebilir.
+
+Tekne istenirse joystick ya da fareyle elle de sürülebilir; bağlantı koparsa motorlar anında durur.
+
+## Ekran görüntüleri
+
+**Alan taraması sürerken:** rota, derinliğe göre renklenen ölçüm noktaları, sağ altta IMU'dan canlı 3B tekne, sağda görev adımları.
+
+![Alan taraması](docs/img/survey.png)
+
+<table>
+  <tr>
+    <td width="50%"><b>Plan</b>: köşeler ve hat uçları sürüklenerek düzenlenir; mavi yaylar ölçüm yapılmayan U dönüşleri<br><img src="docs/img/plan.png" alt="Plan"></td>
+    <td width="50%"><b>Açılış ekranı</b>: çalışmalar, yeni çalışma, Pi bağlantı durumu<br><img src="docs/img/start.png" alt="Açılış ekranı"></td>
+  </tr>
+</table>
+
+<p align="center">
+  <b>Ayarlar</b>: elle sürüş (sanal joystick, yön tutma) ve RTK düzeltmesi için NTRIP istemcisi<br>
+  <img src="docs/img/settings.png" alt="Ayarlar" width="720">
+</p>
+
+> Görüntüler benzetim tekneyle (`tools/sim_boat_server.py`) alınmıştır; kamera kartı bu yüzden boş.
+
+## Özellikler
+
+**Yer kontrol istasyonu (Windows, `bahr_joystick/pc`)**
+
+- Uydu görüntülü Leaflet haritası: tekne, iz, rota, hat numaraları, derinlik renk ölçeği
+- Alan taraması planlayıcı: hat aralığı, ölçüm aralığı, seyir gazı, otomatik ya da elle hat yönü, U dönüşü yarıçapı
+- Engeller: teknenin bulunduğu yeri tek tıkla engel işaretle, rota etrafından dolansın
+- **Buradan devam**: tekne bir yere takılıp elle kurtarılınca haritada tıklanan noktadan göreve devam
+- Çalışmalar: plan + her ölçüm seferi ayrı CSV; eski ölçümler içe aktarılabilir, seferler haritada karşılaştırılır
+- Üst çubukta canlı telemetri: hız, burun yönü, derinlik, su sıcaklığı, uydu sayısı, RTK durumu
+- NTRIP istemcisi: RTK düzeltmesini internetten alıp tekneye iletir (kullanıcı adı / şifre diske yazılmaz)
+- Kamera yayını (H.264), elle sürüş (Logitech Extreme 3D Pro ya da fare), yön tutma
+- Her oturumun telemetrisi ve olayları `logs/sessions/` altına kaydedilir
+
+**Tekne (Raspberry Pi 4, `bahr_joystick/pi`)**
+
+- `boat_control.py`: 10 Hz UDP komut/durum, diferansiyel itki karıştırıcı, rampa ve yön değişiminde nötr bekleme
+- Güvenlik: 0,5 s komut gelmezse DISARM; ARM yalnızca joystick ortadayken ve önce DISARM görüldükten sonra
+- Çift antenli RTK GNSS + BNO086 IMU yön füzyonu (GNSS kesilince IMU ile sürdürülür)
+- Hat takibi (ILOS), U dönüşleri, engel dolanma, "40 sn ilerleyemedi" algılama, kaldığı yerden devam
+- echoMAP derinliği ölçüm noktası olarak konumla birlikte kaydedilir
+
+## Donanım
+
+| Parça | Kullanılan |
+|---|---|
+| Bilgisayar (tekne) | Raspberry Pi 4 |
+| GNSS | SweGeo RTD100 (Bynav), çift antenli RTK: konum + yön |
+| IMU | BNO086 (I2C) |
+| İskandil | Garmin echoMAP 42cv (NMEA DPT/MTW) |
+| Tahrik | 2 × çift yönlü ESC, diferansiyel itki (GPIO18/19 donanım PWM) |
+| Kamera | Logitech C270 → H.264 → TCP 5600 |
+| Haberleşme | MikroTik radyo bağlantısı (Pi: `10.43.0.1`) |
+| Yer istasyonu | Windows dizüstü + Logitech Extreme 3D Pro (isteğe bağlı) |
+
+## Mimari
 
 ```
-            MAVLink / UDP : 14550
-BAHR-GCS  <──────────────────────────>  bahr_pilot (Raspberry Pi 4)
- (PC)                                          │ UART, 115200 baud
-                                                ▼
-                                   Nucleo-G431RB (firmware/reflex/)
-                                     │         │          │
-                                 SBUS (RC)   I2C (IMU)   PWM (ESCs)
+  NTRIP sunucusu ──RTCM──┐
+                         ▼
+ ┌──────────────────────────────┐   UDP 5005, JSON, 10 Hz   ┌────────────────────────────────┐
+ │ BAHR-GCS (Windows)           │ ◄───────────────────────► │ boat_control.py (Raspberry Pi) │
+ │ harita · plan · çalışmalar   │   UDP 5006: RTCM          │ görev · yön füzyonu · güvenlik │
+ │ NTRIP · kamera · kayıt       │ ◄──── TCP 5600: video ─── │                                │
+ └──────────────────────────────┘                           └──┬──────┬──────┬──────┬────────┘
+                                                               │      │      │      │
+                                                          GNSS (seri) IMU   echoMAP  ESC PWM
+                                                                      (I2C) (USB)    sol / sağ
 ```
 
-- **`bahr_pilot/`** (Python package) — the Pi-side MAVLink process
-  (`vehicle.py`): telemetry, mode/arm/mission handling, and drivers for the
-  GNSS, depth sounder, RTK correction relay, and the link to the Nucleo.
-  Around it: the state estimator (`estimator.py`), line following
-  (`pathfollow.py`) and heading/speed control (`control.py`), the failsafe
-  rules (`failsafe.py`) and geofence with safe RTL (`geofence.py`), validated
-  and persistent parameters (`params.py`), the sonar filter and
-  position-stamped, quality-classified bathymetry (`sonar.py`,
-  `bathymetry.py`), the per-mission data log (`missionlog.py`), and the health
-  table behind SYS_STATUS (`diagnostics.py`). `bahr_pilot/sitl/` is a boat and
-  sensor simulator the whole vehicle runs in (`docs/SITL.md`).
-- **`firmware/reflex/`** — the Nucleo's C firmware (STM32CubeIDE project):
-  reads the RC receiver (SBUS), the IMU (BNO086) and the battery voltage,
-  drives the ESCs (PWM), and runs a small, strict failsafe state machine
-  independent of the Pi, backed by a hardware watchdog.
-- **Nucleo ↔ Pi protocol** (`bahr_pilot/nucleo_link.py` ↔
-  `firmware/reflex/Core/Src/pi_link.c`) — a small bidirectional packet
-  protocol over UART: motor commands and RC-channel-mapping configuration
-  one way, RC channels + battery + roll/pitch telemetry the other.
-- **`docs/`** — `BAHR_GCS_ARCHITECTURE.md` (what BAHR-GCS actually sends
-  and expects, read from its code) and `ARCHITECTURE_REVIEW.md` (gap
-  analysis against the target STM32/FreeRTOS + ROS 2 architecture, and the
-  phase plan).
+## Kurulum
 
-## Status
+### Yer kontrol istasyonu (Windows)
 
-LED-blink on the Nucleo is the only piece actually verified on real
-hardware so far. Everything else — the MAVLink wire protocol, the Pi↔Nucleo
-packet protocol, the RC channel mixing, the BNO086 IMU driver, the battery
-ADC reading, flash-persisted settings, the watchdog — has been checked at
-the protocol/compile/unit-test level (a real BAHR-GCS instance talking to
-`bahr_pilot.vehicle` over UDP, a `pytest` suite exercising the real
-`NucleoLink`/`RtcmReassembler`/`Vehicle` code — see `tests/` — and a clean
-firmware build) but not yet against the real GNSS, depth sounder, Nucleo,
-BNO086, RC transmitter, or battery together.
-See `CHANGELOG.md` for the detailed breakdown.
+1. [Python 3.10+](https://www.python.org/downloads/) kur; **"Add python.exe to PATH"** işaretli olsun.
+2. Depoyu indir (`git clone https://github.com/oguzcanvur/bahr-pilot.git` ya da **Code → Download ZIP**).
+3. `bahr_joystick\kurulum.bat` dosyasına çift tıkla. Sanal ortam ve paketler kurulur (ilk sefer ~2 dk).
+4. `bahr_joystick\run.bat` ile aç.
 
-## Running it
+```bat
+run.bat --host 192.168.3.14   :: Pi başka bir ağdaysa (varsayılan 10.43.0.1)
+run.bat --map tk              :: WebView2 yoksa yedek harita
+```
 
-From the repository root:
+### Tekne olmadan denemek
+
+Gerçek `boat_control.py`'yi PC'de sanal bir tekneyle çalıştırır; plan, tarama ve kayıt uçtan uca denenebilir.
+
+```bat
+cd bahr_joystick
+.venv\Scripts\python.exe tools\sim_boat_server.py
+run.bat --host 127.0.0.1 --port 5011
+```
+
+### Tekne (Raspberry Pi)
 
 ```bash
-pip install -r requirements.txt
-python -m bahr_pilot.vehicle --gcs-host <PC running BAHR-GCS> \
-    --nucleo-port /dev/serial0 \
-    --gnss-port /dev/serial/by-id/usb-...-RTD100 \
-    --echomap-port /dev/serial/by-id/usb-...-echomap
+# Pi'de: kod ~/bahr-boat altında
+mkdir -p ~/bahr-boat && cd ~/bahr-boat      # bahr_joystick/pi içeriğini buraya kopyala
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+sudo cp systemd/bahr-boat.service systemd/bahr-camera.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now bahr-boat bahr-camera
+journalctl -u bahr-boat -f
 ```
 
-All three `--*-port` flags are optional — omit any sensor that isn't
-connected yet and that part just won't report data. `--log-dir` is also
-optional and, if given, writes a timestamped NDJSON file of raw GNSS/
-depth/IMU/battery readings there (`datalog.py`) for later post-processing,
-and a folder `missions/mission-<time>/` for every arming (`meta.json`,
-`bathymetry.csv` with the quality of every sounding, `track.csv`,
-`events.csv`, `summary.json`; see `missionlog.py`). Tuned parameters are kept
-in `--param-file` (default `~/.bahr_pilot/params.json`).
+Donanım PWM için `/boot/firmware/config.txt` içinde `dtoverlay=pwm-2chan` gerekir.
+`boat_control.py --pwm` olmadan **kuru çalışma** modunda başlar (motorlara hiçbir şey yazılmaz).
 
-Building and flashing the Nucleo firmware uses STM32CubeIDE (or its bundled
-`arm-none-eabi-gcc`/`make` from the command line) on `firmware/reflex/`.
+## Testler
 
-### Testing
-
-```bash
-pip install -r requirements-dev.txt
-pytest
+```bat
+cd bahr_joystick\pc && ..\.venv\Scripts\python.exe -m unittest discover -s tests
+cd bahr_joystick\pi && ..\.venv\Scripts\python.exe -m unittest discover -s tests
 ```
 
-The suite (`tests/`) runs entirely without hardware: it exercises the real
-`NucleoLink` class against a `pyserial` loopback port, the real
-`RtcmFragmenter`/`RtcmReassembler` round-trip, and `Vehicle`'s command/
-parameter/mode-switch handling directly.
+Tamamı donanımsız çalışır (PC: 42, Pi: 71 test).
 
-`tests/test_c_firmware_logic.py` additionally compiles real firmware C
-(`mode_switch.c`, `pi_link.c` with the HAL stubbed in `tests/c/stubs/`) with
-a host C compiler and checks it against the Python side byte for byte. It
-looks for `$BAHR_CC`, then `gcc`/`cc`/`clang`, then the `ziglang` pip
-package, and skips itself if none exists. Everything else in the firmware
-(sensors, ESC output, failsafe priorities, flash writes) is only checked by
-the `arm-none-eabi-gcc` build, until it runs on a real Nucleo.
+## Sahadan
 
-### RC mode switch
+5 Aralık 2026 gölet denemesinin kayıtlarından:
 
-One RC channel (`MODE_CH`, default 5) is split into six PWM bands exactly as
-in ArduPilot, and `MODE1…MODE6` name the mode of each band (defaults for a
-3-position switch: MANUAL / HOLD / AUTO). In a MANUAL band the Nucleo drives
-the motors from the sticks itself, with no Pi or GCS involved; the arm
-switch (`RCMAP_ARM`, default CH6) still has to be on. Other bands are applied
-by the Pi when the switch moves and once at startup; BAHR-GCS can change the
-mode in between, but not while the switch is in a MANUAL band.
+| | Hız |
+|---|---|
+| Tam gaz, düz giderken | ~0,9–0,95 m/s (≈ 3,3 km/sa) |
+| Alan taraması, %30 seyir gazı | ~0,64 m/s |
 
-### Deploying to the Pi
+Toplam ~27 dakika otomatik tarama yapıldı. Pervanenin şamandıra halatına takılması, bu denemeden sonra
+**buradan devam** özelliğinin eklenmesine yol açtı.
 
-`deploy/bahr-pilot.service` (systemd unit) and `deploy/update.sh`
-(`git pull` + dependency update + service restart) are templates for
-running this as a long-lived service on the Pi and updating it over SSH —
-copy the service file to `/etc/systemd/system/`, fill in the real
-`/dev/serial/by-id/...` paths, `enable` it, and `update.sh` handles
-updates after that. Neither has been tried against the real Pi yet.
+## Depo yapısı
 
-## Related
+```
+bahr_joystick/        sahada kullanılan sistem
+├── pc/               Windows yer kontrol istasyonu (BAHR-GCS)
+│   ├── joystick_gui.py   ana arayüz
+│   ├── web/map.html      Leaflet haritası
+│   ├── survey_plan.py    alan taraması planlayıcı
+│   └── projects.py       çalışmalar ve ölçüm seferleri
+├── pi/               Raspberry Pi tekne servisi + systemd birimleri
+├── tools/            benzetim tekne, sahte NTRIP sunucusu, analiz araçları
+├── kurulum.bat       tek tıkla kurulum
+└── run.bat           çalıştır
+bahr_pilot/, firmware/  MAVLink otopilot prototipi (Pi + STM32), bkz. docs/BAHR_PILOT.md
+docs/                 mimari notlar, protokoller, ekran görüntüleri
+```
 
-- [BAHR-GCS](https://github.com/oguzcanvur/bahr-gcs) — the ground control
-  station this autopilot talks to.
+`bahr_pilot/` ve `firmware/reflex/`, ArduPilot yerine geçmesi planlanan Pi + STM32 Nucleo tabanlı MAVLink
+otopilotunun ilk sürümüdür (şimdilik simülasyonda doğrulandı). Ayrıntılar: [docs/BAHR_PILOT.md](docs/BAHR_PILOT.md).
 
-## License
+## İlgili depolar
 
-MIT — see `LICENSE`.
+- [bahr-gcs](https://github.com/oguzcanvur/bahr-gcs): MAVLink tabanlı ilk yer istasyonu
+- [bahr-sonarview](https://github.com/oguzcanvur/bahr-sonarview): Garmin sonar kayıtları (.RSD) için masaüstü analiz programı
+
+## Lisans
+
+MIT, bkz. [LICENSE](LICENSE).

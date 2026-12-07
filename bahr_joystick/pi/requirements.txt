@@ -1,0 +1,4 @@
+# Pi tarafi (boat_control.py) - ~/bahr-boat/.venv icine kurulur
+pyserial>=3.5
+adafruit-circuitpython-bno08x>=1.2
+adafruit-extended-bus>=1.0
