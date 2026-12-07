@@ -1,0 +1,7 @@
+# saha verisi: oturum kayitlari (GPS konumlari), olcum CSV'leri, calismalar, kayitli planlar
+logs/
+surveys/
+projects/
+plans/
+__pycache__/
+*.pyc

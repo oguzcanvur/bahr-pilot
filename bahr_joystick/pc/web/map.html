@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>BAHR harita</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  html, body, #map { margin: 0; height: 100%; background: #141a22; font-family: "Segoe UI", sans-serif; }
+  #err { display: none; position: absolute; inset: 0; color: #e6edf3; background: #141a22;
+         align-items: center; justify-content: center; font-size: 14px; text-align: center; }
+  .boat, .pin { position: relative; }
+  .boat span, .pin span { position: absolute; left: 50%; transform: translateX(-50%); color: #fff;
+         font: bold 12px "Segoe UI", sans-serif; text-shadow: 0 0 3px #000, 0 0 3px #000; white-space: nowrap; }
+  .boat span { top: -14px; }
+  .pin span { top: -16px; }
+  .ctxpop .leaflet-popup-content-wrapper { background: #1b2330; color: #e6edf3; border-radius: 10px; padding: 0; }
+  .ctxpop .leaflet-popup-content { margin: 6px; }
+  .ctxpop .leaflet-popup-tip { background: #1b2330; }
+  button.ctx { background: #238636; color: #fff; border: 0; border-radius: 8px; padding: 7px 14px;
+               font: bold 13px "Segoe UI", sans-serif; cursor: pointer; }
+  button.ctx:hover { background: #2ea043; }
+  button.ctx.home { background: #1b2330; border: 1px solid #3fb950; color: #3fb950; }
+  button.ctx.home:hover { background: #12301b; }
+  .leaflet-control-zoom a { background: #1b2330 !important; color: #e6edf3 !important; border-color: #263041 !important; }
+  .leaflet-control-attribution { background: rgba(20,26,34,.7) !important; color: #8b949e !important; }
+  .leaflet-control-attribution a { color: #8b949e !important; }
+  /* duzenleme isaretleri (bahr-gcs map.html'deki taslak/ipucu fikri) */
+  .vx { width: 14px; height: 14px; border-radius: 50%; background: #0b0f14; border: 2px solid #d29922;
+        box-shadow: 0 2px 6px rgba(0,0,0,.6); box-sizing: border-box; cursor: grab; }
+  .vx.first { background: #d29922; }
+  .vx.drawing { cursor: pointer; }
+  .mid { width: 10px; height: 10px; border-radius: 50%; background: rgba(210,153,34,.35);
+         border: 1px solid #d29922; box-sizing: border-box; cursor: copy; }
+  .lp { width: 18px; height: 18px; border-radius: 50%; background: #0b0f14; border: 2px solid #f2cc60;
+        color: #f2cc60; font: 700 9px/14px "Cascadia Mono", Consolas, monospace; text-align: center;
+        box-sizing: border-box; box-shadow: 0 2px 6px rgba(0,0,0,.6); cursor: grab; }
+  .lp.start { background: #f2cc60; color: #0b0f14; }
+  .lp.end { width: 10px; height: 10px; border-width: 2px; }
+  .hint { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 1000; display: none;
+          align-items: center; gap: 10px; padding: 8px 14px; border-radius: 999px; font: 600 12px "Segoe UI";
+          color: #e6edf3; background: rgba(20,26,34,.9); border: 1px solid #d29922;
+          box-shadow: 0 10px 28px rgba(0,0,0,.5); }
+  .hint.on { display: flex; }
+  .hint .dot { width: 7px; height: 7px; border-radius: 50%; background: #d29922; }
+  /* rota (bahr-gcs map.html: wp-marker, sample-toggle) */
+  .wp { width: 22px; height: 22px; border-radius: 50%; background: rgba(8,14,26,.92); border: 2px solid #f2cc60;
+        color: #f2cc60; font: 700 10px/18px "Cascadia Mono", Consolas, monospace; text-align: center;
+        box-sizing: border-box; box-shadow: 0 4px 12px rgba(0,0,0,.5); }
+  .wp.first { background: #f2cc60; color: #0b0f14; }
+  .wp.end { border-color: #8b949e; color: #8b949e; }
+  .wp.edit { cursor: grab; }
+  .arrow { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent;
+           border-bottom: 10px solid #ffffff; opacity: .85; filter: drop-shadow(0 0 2px #000); }
+  .tgl a { width: auto !important; padding: 0 10px !important; font: 700 11px/30px "Segoe UI" !important;
+           text-decoration: none; }
+  .tgl a.on { color: #c4a7ff !important; }
+  .tgl a.off { color: #6e7681 !important; }
+  /* IMU: sag alt kosede kucuk 3B tekne (cizimi Python hesaplar: boat_scene) */
+  #imu { position: absolute; right: 10px; bottom: 24px; z-index: 1000; display: none; padding: 4px 4px 2px;
+         background: rgba(20,26,34,.88); border: 1px solid #263041; border-radius: 10px;
+         box-shadow: 0 8px 22px rgba(0,0,0,.45); cursor: default; user-select: none; }
+  #imu canvas { display: block; }
+  #imu .row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 6px 3px;
+              font: 11px "Cascadia Mono", Consolas, monospace; color: #e6edf3; }
+  #imu .st { font: 700 10px "Segoe UI", sans-serif; }
+  .hint .key { font: 10px "Cascadia Mono", Consolas, monospace; color: #8b949e; border: 1px solid #3a4556;
+               border-radius: 5px; padding: 1px 5px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="imu" title="çift tık: yönü sıfırla"><canvas id="imuCv"></canvas>
+  <div class="row"><span id="imuTxt"></span><span class="st" id="imuSt"></span></div></div>
+<div class="hint" id="hint"><span class="dot"></span><span id="hintText"></span></div>
+<div id="err">Leaflet yüklenemedi (internet bağlantısı yok mu?)<br>Tkinter haritası için --map tk ile aç.</div>
+<script>
+// Python -> JS: bahr.handle({cmd, ...})  ·  JS -> Python: send({type, ...})
+function send(ev) {
+  if (window.pywebview && window.pywebview.api) window.pywebview.api.event(ev);
+}
+
+const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+const bahr = { handle() {} };
+
+if (typeof L === "undefined") {
+  document.getElementById("err").style.display = "flex";
+  window.addEventListener("pywebviewready", () => send({ type: "error", msg: "Leaflet yüklenemedi" }));
+} else {
+  const map = L.map("map", { preferCanvas: true, maxZoom: 22, zoomControl: true }).setView([39.0, 35.0], 6);
+  // Esri bu bolgede 19'dan sonra karo vermiyor: 19'u buyuterek 22'ye kadar yaklas
+  L.tileLayer(ESRI, { maxNativeZoom: 19, maxZoom: 22, attribution: "Görüntü: Esri World Imagery" }).addTo(map);
+
+  let boat = null, boatKey = null, track = null, gotoMk = null, gotoLine = null, area = null;
+  const plan = L.layerGroup().addTo(map);
+  const sounds = L.layerGroup().addTo(map);
+  let soundList = [];
+
+  function boatIcon(hdg, src) {
+    // gnss: GNSS ile guncel · ins: GNSS yok, IMU ile surduruluyor · imu: dogrulanmamis pusula (yalniz gosterim)
+    const col = src === "gnss" ? "#58a6ff" : src === "ins" ? "#a5d6ff" : src === "imu" ? "#d29922" : "#8b949e";
+    const shape = hdg == null
+      ? `<circle cx="28" cy="28" r="12" fill="${col}" stroke="#fff" stroke-width="3"/>`
+      : `<polygon points="28,3 46,50 28,40 10,50" fill="${col}" stroke="#fff" stroke-width="3"
+           stroke-linejoin="round" transform="rotate(${hdg} 28 28)"/>`;
+    return L.divIcon({ className: "", iconSize: [56, 56], iconAnchor: [28, 28],
+      html: `<div class="boat"><svg width="56" height="56" viewBox="0 0 56 56">${shape}</svg><span>BAHR</span></div>` });
+  }
+  const pinIcon = L.divIcon({ className: "", iconSize: [30, 40], iconAnchor: [15, 38],
+    html: `<div class="pin"><svg width="30" height="40" viewBox="0 0 30 40">
+      <path d="M15 39 C15 39 3 23 3 14 A12 12 0 1 1 27 14 C27 23 15 39 15 39Z" fill="#58a6ff" stroke="#fff" stroke-width="2"/>
+      <circle cx="15" cy="14" r="5" fill="#1f6feb"/></svg><span>HEDEF</span></div>` });
+  const homeIcon = L.divIcon({ className: "", iconSize: [30, 40], iconAnchor: [15, 38],
+    html: `<div class="pin"><svg width="30" height="40" viewBox="0 0 30 40">
+      <path d="M15 39 C15 39 3 23 3 14 A12 12 0 1 1 27 14 C27 23 15 39 15 39Z" fill="#3fb950" stroke="#fff" stroke-width="2"/>
+      <path d="M9 15 L15 9 L21 15 V20 H9Z" fill="#fff"/></svg><span>EV</span></div>` });
+  let homeMk = null;
+  const dotIcon = L.divIcon({ className: "", iconSize: [10, 10], iconAnchor: [5, 5],
+    html: `<svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="#d29922" stroke="#0d1117"/></svg>` });
+
+  function drop(layer) { if (layer) map.removeLayer(layer); return null; }
+
+  /* ---------- alan cizimi ve duzenleme ----------
+     Cizim: haritaya tikla = kose (Python "click" olayini kose olarak ekler), cift tik ya da ilk koseye tik
+     = bitir ("draw_done"). Bitmis alanda: kose surukle ("corner_move"), kenar ortasindaki soluk noktayi
+     surukle = yeni kose ("corner_insert"), koseye sag tik = sil ("corner_delete"). Plan Python'da yeniden
+     uretilip "area"/"plan" ile geri cizilir; surukleme sirasinda sekil burada anlik guncellenir. */
+  let drawMode = false;
+  const areaEdit = L.layerGroup().addTo(map);
+  const planEdit = L.layerGroup().addTo(map);
+  let areaLL = [];
+
+  function setDrawMode(on, text) {
+    drawMode = on;
+    document.getElementById("hint").classList.toggle("on", on);
+    if (text) document.getElementById("hintText").innerHTML = text;
+    if (on) map.doubleClickZoom.disable(); else map.doubleClickZoom.enable();
+    map.getContainer().style.cursor = on ? "crosshair" : "";
+  }
+  map.on("dblclick", e => {
+    if (drawMode) { L.DomEvent.stop(e); send({ type: "draw_done" }); }
+  });
+
+  function vxIcon(cls) {
+    return L.divIcon({ className: "", iconSize: [14, 14], iconAnchor: [7, 7], html: `<div class="vx ${cls}"></div>` });
+  }
+  const midIcon = L.divIcon({ className: "", iconSize: [10, 10], iconAnchor: [5, 5], html: '<div class="mid"></div>' });
+
+  function areaShape(drawing) {
+    area = drop(area);
+    const st = { color: "#d29922", weight: 2, interactive: false, dashArray: drawing ? "6,5" : null };
+    if (areaLL.length >= 3) area = L.polygon(areaLL, Object.assign(st, { fill: true, fillColor: "#d29922", fillOpacity: 0.06 }));
+    else if (areaLL.length === 2) area = L.polyline(areaLL, st);
+    if (area) area.addTo(map);
+  }
+
+  function renderArea(corners, editable, drawing) {
+    areaLL = corners.map(c => L.latLng(c[0], c[1]));
+    areaEdit.clearLayers();
+    areaShape(drawing);
+    if (!editable && !drawing) {  // gorev calisirken: yalnizca sekil, isaret yok
+      areaLL.forEach(ll => L.marker(ll, { icon: dotIcon, interactive: false }).addTo(areaEdit));
+      return;
+    }
+    areaLL.forEach((ll, i) => {
+      const mk = L.marker(ll, { icon: vxIcon((i === 0 ? "first " : "") + (drawing ? "drawing" : "")),
+                                draggable: !drawing, keyboard: false, zIndexOffset: 500 }).addTo(areaEdit);
+      mk.bindTooltip(drawing && i === 0 && areaLL.length >= 3 ? "bitirmek için tıkla" : `köşe ${i + 1}`,
+                     { direction: "top", offset: [0, -8] });
+      if (drawing) {
+        if (i === 0) mk.on("click", ev => { L.DomEvent.stop(ev); if (areaLL.length >= 3) send({ type: "draw_done" }); });
+        return;
+      }
+      mk.on("drag", ev => { areaLL[i] = ev.target.getLatLng(); areaShape(false); });
+      mk.on("dragend", ev => { const p = ev.target.getLatLng(); send({ type: "corner_move", i, lat: p.lat, lon: p.lng }); });
+      mk.on("contextmenu", ev => { L.DomEvent.stop(ev); send({ type: "corner_delete", i }); });
+    });
+    if (drawing || areaLL.length < 3) return;
+    areaLL.forEach((a, i) => {  // kenar ortalari: surukleyince yeni kose
+      const b = areaLL[(i + 1) % areaLL.length];
+      const mid = L.latLng((a.lat + b.lat) / 2, (a.lng + b.lng) / 2);
+      const mk = L.marker(mid, { icon: midIcon, draggable: true, keyboard: false, zIndexOffset: 400 }).addTo(areaEdit);
+      mk.bindTooltip("sürükle: köşe ekle", { direction: "top", offset: [0, -6] });
+      let inserted = false;
+      mk.on("drag", ev => {
+        if (!inserted) { areaLL.splice(i + 1, 0, ev.target.getLatLng()); inserted = true; }
+        areaLL[i + 1] = ev.target.getLatLng();
+        areaShape(false);
+      });
+      mk.on("dragend", ev => { const p = ev.target.getLatLng(); send({ type: "corner_insert", i: i + 1, lat: p.lat, lon: p.lng }); });
+    });
+  }
+
+  /* ---------- plan (hatlar): hat uclarini surukleme ---------- */
+  function lpIcon(label, cls) {
+    const big = cls !== "end";
+    return L.divIcon({ className: "", iconSize: big ? [18, 18] : [10, 10], iconAnchor: big ? [9, 9] : [5, 5],
+                       html: `<div class="lp ${cls}">${label}</div>` });
+  }
+
+  // lines: olcum parcalari (sirayla) · gaps[i]: parca i sonu -> parca i+1 basi arasindaki yol; engel varsa
+  // dolanma noktalari ([[lat,lon],...]), yoksa null (duz gecis) · labels: parcanin tarama hatti no'su
+  function renderPlan(lines, editable, gaps, labels) {
+    plan.clearLayers();
+    planEdit.clearLayers();
+    gaps = gaps || [];
+    labels = labels || lines.map((_, i) => i + 1);
+    const L_ = lines.map(ln => [L.latLng(ln[0][0], ln[0][1]), L.latLng(ln[1][0], ln[1][1])]);
+    const laneLayers = [], transitLayers = [];
+    L_.forEach((ln, i) => {
+      laneLayers.push(L.polyline(ln, { color: "#f2cc60", weight: 2.5, interactive: false }).addTo(plan));
+      if (i + 1 < L_.length) {
+        const g = gaps[i];
+        transitLayers.push(g  // engel dolanma (olcum yok): mavi; duz gecis: gri kesik
+          ? L.polyline(g, { color: "#58a6ff", weight: 2, interactive: false }).addTo(plan)
+          : L.polyline([ln[1], L_[i + 1][0]], { color: "#6e7681", weight: 1, dashArray: "4,4",
+                                                interactive: false }).addTo(plan));
+      }
+    });
+    if (!editable) return;
+    const firstOfLane = new Set(labels.map((lb, i) => labels.indexOf(lb)));
+    L_.forEach((ln, i) => {
+      [0, 1].forEach(end => {
+        const big = end === 0 && firstOfLane.has(i);  // numara yalnizca hattin ilk parcasinda
+        const mk = L.marker(ln[end], { icon: lpIcon(big ? String(labels[i]) : "", big ? (i === 0 ? "start" : "") : "end"),
+                                       draggable: true, keyboard: false, zIndexOffset: 300 }).addTo(planEdit);
+        mk.bindTooltip(`hat ${labels[i]} ${end === 0 ? "başı" : "sonu"}${i === 0 && end === 0 ? " · görev buradan başlar" : ""}`,
+                       { direction: "top", offset: [0, -8] });
+        mk.on("drag", ev => {
+          ln[end] = ev.target.getLatLng();
+          laneLayers[i].setLatLngs(ln);
+          const t = end === 1 ? transitLayers[i] : (i > 0 ? transitLayers[i - 1] : null);
+          if (t) {  // canli onizleme: gecisin ilgili ucunu tasi (dolanma Python'da yeniden hesaplanir)
+            const pts = t.getLatLngs();
+            if (end === 1) pts[0] = ln[1]; else pts[pts.length - 1] = ln[0];
+            t.setLatLngs(pts);
+          }
+        });
+        mk.on("dragend", ev => { const p = ev.target.getLatLng(); send({ type: "lane_move", i, end, lat: p.lat, lon: p.lng }); });
+      });
+    });
+  }
+
+  /* ---------- rota (bahr-gcs setSurveyPath gibi): tek parlak cizgi + turune gore renk + yon oklari + numarali
+     noktalar + planlanan olcum noktalari (ac/kapa) + adim vurgulama ---------- */
+  const routeLayer = L.layerGroup().addTo(map);
+  const routeEdit = L.layerGroup().addTo(map);
+  const sampleLayer = L.layerGroup().addTo(map);
+  const hiLayer = L.layerGroup().addTo(map);
+  let samplesOn = true;
+  const KIND_STYLE = {
+    line:    { color: "#f2cc60", weight: 3 },
+    turn:    { color: "#58a6ff", weight: 2.5 },
+    detour:  { color: "#a5d6ff", weight: 2.5, dashArray: "6,4" },
+    transit: { color: "#8b949e", weight: 1.5, dashArray: "4,5" },
+  };
+  function bearingDeg(a, b) {
+    const p1 = map.project(a, 20), p2 = map.project(b, 20);
+    return Math.atan2(p2.x - p1.x, -(p2.y - p1.y)) * 180 / Math.PI;
+  }
+  function arrowIcon(deg) {
+    return L.divIcon({ className: "", iconSize: [10, 10], iconAnchor: [5, 5],
+      html: `<div class="arrow" style="transform: rotate(${deg}deg)"></div>` });
+  }
+  // segs: [[[lat,lon],[lat,lon], kind, lane], ...] sirayla (aralarindaki bosluk = duz gecis)
+  // points: [[lat, lon, n, lane, "başı"/"sonu"], ...] · samples: [[lat, lon], ...]
+  function renderRoute(m) {
+    routeLayer.clearLayers(); routeEdit.clearLayers(); sampleLayer.clearLayers(); hiLayer.clearLayers();
+    const segs = m.segs || [];
+    if (!segs.length) return;
+    const all = [];
+    segs.forEach((s, i) => {
+      if (i > 0) {
+        const prev = segs[i - 1][1];
+        if (L.latLng(prev).distanceTo(L.latLng(s[0])) > 0.5) {  // duz gecis (Pi kendisi gider)
+          L.polyline([prev, s[0]], Object.assign({ interactive: false }, KIND_STYLE.transit)).addTo(routeLayer);
+        }
+      }
+      all.push(s[0], s[1]);
+    });
+    // parlama (bahr-gcs: kalin, saydam alt cizgi)
+    L.polyline(all, { color: "#58a6ff", weight: 10, opacity: 0.12, interactive: false, lineJoin: "round" })
+      .addTo(routeLayer);
+    segs.forEach(s => L.polyline([s[0], s[1]], Object.assign({ interactive: false, lineJoin: "round" },
+                                                             KIND_STYLE[s[2]] || KIND_STYLE.transit)).addTo(routeLayer));
+    // yon oklari: her ~15 m'de bir ve her olcum hattinin ortasinda
+    let acc = 7;
+    segs.forEach(s => {
+      const a = L.latLng(s[0]), b = L.latLng(s[1]), L_ = a.distanceTo(b);
+      if (L_ < 0.5) return;
+      const deg = bearingDeg(a, b);
+      const marks = s[2] === "line" ? [0.5] : [];
+      for (let d = 15 - acc; d < L_; d += 15) marks.push(d / L_);
+      acc = (acc + L_) % 15;
+      marks.forEach(f => L.marker([a.lat + (b.lat - a.lat) * f, a.lng + (b.lng - a.lng) * f],
+        { icon: arrowIcon(deg), interactive: false, keyboard: false }).addTo(routeLayer));
+    });
+    // numarali noktalar (hat basi / sonu); duzenlenebilirse surukle -> hat ucu tasi
+    const pts = m.points || [];
+    pts.forEach((p, k) => {
+      const cls = (p[2] === 1 ? "first " : "") + (k === pts.length - 1 ? "end " : "") + (m.editable ? "edit" : "");
+      const mk = L.marker([p[0], p[1]], { icon: L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [11, 11],
+                                         html: `<div class="wp ${cls}">${p[2]}</div>` }),
+                                         draggable: !!m.editable, keyboard: false, zIndexOffset: 600 }).addTo(routeEdit);
+      mk.bindTooltip(`Nokta ${p[2]} · hat ${p[3]} ${p[4]}${p[2] === 1 ? " · görev buradan başlar" : ""}`,
+                     { direction: "top", offset: [0, -12] });
+      if (m.editable) {
+        mk.on("dragend", ev => { const q = ev.target.getLatLng();
+          send({ type: "lane_move", i: Math.floor((p[2] - 1) / 2), end: (p[2] - 1) % 2, lat: q.lat, lon: q.lng }); });
+      }
+    });
+    (m.samples || []).forEach(s => L.circleMarker(s, { radius: 2.2, color: "#a78bfa", weight: 0, fillColor: "#a78bfa",
+                                                      fillOpacity: 0.9, interactive: false }).addTo(sampleLayer));
+    if (!samplesOn) map.removeLayer(sampleLayer);
+  }
+  // olcum noktalari ac/kapa (bahr-gcs "Samples" dugmesi)
+  const tgl = L.control({ position: "topleft" });
+  tgl.onAdd = () => {
+    const c = L.DomUtil.create("div", "leaflet-bar tgl");
+    c.innerHTML = '<a href="#" id="tglSamples" class="on" title="Planlanan ölçüm noktaları">Ölçüm noktaları</a>';
+    L.DomEvent.disableClickPropagation(c);
+    c.querySelector("a").addEventListener("click", ev => {
+      ev.preventDefault();
+      samplesOn = !samplesOn;
+      ev.target.className = samplesOn ? "on" : "off";
+      if (samplesOn) map.addLayer(sampleLayer); else map.removeLayer(sampleLayer);
+    });
+    return c;
+  };
+  tgl.addTo(map);
+  function highlight(m) {
+    hiLayer.clearLayers();
+    if (!m.pts || !m.pts.length) return;
+    if (m.pts.length === 1) {
+      L.circleMarker(m.pts[0], { radius: 14, color: "#ffffff", weight: 3, fill: false, interactive: false }).addTo(hiLayer);
+    } else {
+      L.polyline(m.pts, { color: "#ffffff", weight: 9, opacity: 0.35, interactive: false, lineCap: "round" }).addTo(hiLayer);
+      if (m.mark) {  // "buradan devam" noktasi: yesil daire + etiket
+        L.circleMarker(m.pts[0], { radius: 9, color: "#ffffff", weight: 3, fillColor: "#3fb950", fillOpacity: 1,
+                                   interactive: false }).addTo(hiLayer)
+          .bindTooltip(m.mark, { permanent: true, direction: "top", offset: [0, -10] });
+      }
+    }
+    if (m.fit) map.fitBounds(L.latLngBounds(m.pts).pad(0.6), { maxZoom: 20 });
+  }
+
+  /* ---------- engel bolgeleri: ic halka (kirmizi, Pi burada durur) + pay halkasi (turuncu, plan girmez) ---------- */
+  const obsLayer = L.layerGroup().addTo(map);
+  function renderObstacles(list) {
+    obsLayer.clearLayers();
+    list.forEach(([lat, lon, r, R], i) => {
+      L.circle([lat, lon], { radius: R, color: "#d29922", weight: 1.5, dashArray: "5,4", fill: false,
+                             interactive: false }).addTo(obsLayer);
+      const c = L.circle([lat, lon], { radius: r, color: "#f85149", weight: 2, fillColor: "#f85149",
+                                       fillOpacity: 0.25 }).addTo(obsLayer);
+      c.bindTooltip(`engel ${i + 1} · ${r} m + GNSS payı ${(R - r).toFixed(1)} m · sağ tık: sil`,
+                    { direction: "top" });
+      c.on("contextmenu", ev => { L.DomEvent.stop(ev); send({ type: "obstacle_delete", i }); });
+    });
+  }
+
+  function drawImu(m) {
+    const box = document.getElementById("imu"), cv = document.getElementById("imuCv");
+    const dpr = window.devicePixelRatio || 1;
+    if (cv.width !== Math.round(m.w * dpr)) {
+      cv.width = Math.round(m.w * dpr); cv.height = Math.round(m.h * dpr);
+      cv.style.width = m.w + "px"; cv.style.height = m.h + "px";
+    }
+    const ctx = cv.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, m.w, m.h);
+    ctx.lineWidth = 1; ctx.strokeStyle = "#2b3b52";
+    m.lines.forEach(([x0, y0, x1, y1]) => { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); });
+    ctx.strokeStyle = "#1b2330"; ctx.lineJoin = "round";
+    m.polys.forEach(([p, col]) => {
+      ctx.beginPath(); ctx.moveTo(p[0], p[1]);
+      for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]);
+      ctx.closePath(); ctx.fillStyle = col; ctx.fill(); ctx.stroke();
+    });
+    document.getElementById("imuTxt").textContent = m.text;
+    const st = document.getElementById("imuSt");
+    st.textContent = m.state; st.style.color = m.color;
+    box.style.display = "block";
+  }
+  document.getElementById("imu").addEventListener("dblclick", e => { e.stopPropagation(); send({ type: "imu_zero" }); });
+
+  bahr.handle = function (m) {
+    switch (m.cmd) {
+      case "view":
+        if (m.zoom != null) map.setView([m.lat, m.lon], m.zoom); else map.panTo([m.lat, m.lon], { animate: false });
+        break;
+      case "boat": {
+        const key = (m.hdg == null ? "x" : Math.round(m.hdg)) + m.src;
+        if (!boat) boat = L.marker([m.lat, m.lon], { icon: boatIcon(m.hdg, m.src), interactive: false, zIndexOffset: 1000 }).addTo(map);
+        else boat.setLatLng([m.lat, m.lon]);
+        if (key !== boatKey) { boat.setIcon(boatIcon(m.hdg, m.src)); boatKey = key; }
+        break;
+      }
+      case "track_add":
+        if (!track) track = L.polyline([], { color: "#3b82f6", weight: 2, interactive: false }).addTo(map);
+        track.addLatLng([m.lat, m.lon]);
+        break;
+      case "track_clear": track = drop(track); break;
+      case "goto":
+        gotoMk = drop(gotoMk);
+        if (m.pt) gotoMk = L.marker(m.pt, { icon: pinIcon, interactive: false }).addTo(map);
+        break;
+      case "home":
+        homeMk = drop(homeMk);
+        homeMk = L.marker(m.pt, { icon: homeIcon, interactive: false }).addTo(map);
+        break;
+      case "goto_line":
+        gotoLine = drop(gotoLine);
+        if (m.a) gotoLine = L.polyline([m.a, m.b], { color: "#58a6ff", weight: 2, interactive: false }).addTo(map);
+        break;
+      case "area": renderArea(m.corners, !!m.editable, !!m.drawing); break;
+      case "plan":
+        routeLayer.clearLayers(); routeEdit.clearLayers(); sampleLayer.clearLayers(); hiLayer.clearLayers();
+        renderPlan(m.lines, !!m.editable, m.gaps, m.labels); break;
+      case "obstacles": renderObstacles(m.list || []); break;
+      case "route": plan.clearLayers(); planEdit.clearLayers(); renderRoute(m); break;
+      case "highlight": highlight(m); break;
+      case "draw_mode": setDrawMode(!!m.on, m.text); break;
+      case "debug_input":  // gelistirme: fare olaylarini Python'a yaz
+        ["mousedown", "mouseup", "pointercancel", "lostpointercapture", "blur", "mouseleave"].forEach(t =>
+          window.addEventListener(t, e => send({ type: "log", msg: `${t} ${e.clientX ?? ""},${e.clientY ?? ""}` }), true));
+        { let n = 0; window.addEventListener("mousemove", e => { if (n++ % 3 === 0) send({ type: "log", msg: `move ${e.clientX},${e.clientY} b=${e.buttons}` }); }, true); }
+        break;
+      case "fit":
+        if (m.pts && m.pts.length) map.fitBounds(L.latLngBounds(m.pts), { padding: [48, 48], maxZoom: 20 });
+        break;
+      case "sound_add":
+        m.pts.forEach(([lat, lon, col]) => {
+          const c = L.circleMarker([lat, lon], { radius: 4, color: "#0d1117", weight: 1, fillColor: col,
+                                                  fillOpacity: 1, interactive: false }).addTo(sounds);
+          soundList.push(c);
+        });
+        break;
+      case "sound_recolor":
+        m.colors.forEach((col, i) => soundList[i] && soundList[i].setStyle({ fillColor: col }));
+        break;
+      case "sound_drop":
+        for (let i = 0; i < m.n && soundList.length; i++) sounds.removeLayer(soundList.shift());
+        break;
+      case "sound_clear": sounds.clearLayers(); soundList = []; break;
+      case "imu3d": drawImu(m); break;
+    }
+  };
+
+  map.on("click", e => send({ type: "click", lat: e.latlng.lat, lon: e.latlng.lng }));
+  map.on("contextmenu", e => {
+    const box = document.createElement("div");
+    box.style.display = "flex";
+    box.style.flexDirection = "column";
+    box.style.gap = "6px";
+    [["Buraya git", "goto", ""], ["Ev noktası yap", "home", "home"]].forEach(([label, type, cls]) => {
+      const btn = document.createElement("button");
+      btn.className = "ctx " + cls;
+      btn.textContent = label;
+      // mousedown: ilk tik pencereyi etkinlestirmekle harcansa da calissin
+      btn.onmousedown = ev => {
+        ev.stopPropagation();
+        ev.preventDefault();
+        send({ type, lat: e.latlng.lat, lon: e.latlng.lng });
+        map.closePopup();
+      };
+      box.appendChild(btn);
+    });
+    L.popup({ closeButton: false, className: "ctxpop" }).setLatLng(e.latlng).setContent(box).openOn(map);
+  });
+  window.addEventListener("pywebviewready", () => send({ type: "ready" }));
+}
+
+// harita odaktayken de Bosluk = DISARM, H = yon tutma calissin
+document.addEventListener("keydown", e => {
+  send({ type: "log", msg: "keydown " + e.code + " " + e.key });
+  if (e.code === "Space" || e.key === " ") { e.preventDefault(); send({ type: "key", key: "space" }); }
+  else if (e.key === "h" || e.key === "H") send({ type: "key", key: "h" });
+  else if (e.key === "Escape") send({ type: "key", key: "esc" });
+});
+</script>
+</body>
+</html>

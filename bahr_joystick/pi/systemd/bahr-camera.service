@@ -1,0 +1,16 @@
+[Unit]
+Description=BAHR kamera yayini (C270 -> H.264 -> TCP 5600)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bahr
+WorkingDirectory=/home/bahr/bahr-boat
+ExecStart=/home/bahr/bahr-boat/camera_stream.sh
+# Kamera takili degilse ya da cikarilirsa birkac saniyede bir yeniden dener.
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

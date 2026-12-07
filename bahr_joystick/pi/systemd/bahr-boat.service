@@ -1,0 +1,20 @@
+[Unit]
+Description=BAHR tekne kontrolu (ESC PWM, IMU, echoMAP, GNSS)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bahr
+WorkingDirectory=/home/bahr/bahr-boat
+# Acilista iki kanal notrde (1485 us) baslar; ARM icin istemciden once DISARM gerekir.
+ExecStart=/home/bahr/bahr-boat/.venv/bin/python -u boat_control.py --pwm --limit 1.0
+# SIGTERM sadece ana surece: o motorlari notre alip IMU alt surecini kendisi kapatir.
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=5
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
